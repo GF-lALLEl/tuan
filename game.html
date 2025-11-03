@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bắt Trái Cây - Catch the Fruits</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            overflow: hidden;
+        }
+
+        .game-container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            color: #764ba2;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .score-board {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            border-radius: 10px;
+        }
+
+        .score-item {
+            color: white;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+
+        #gameCanvas {
+            border: 4px solid #764ba2;
+            border-radius: 10px;
+            background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 100%);
+            cursor: none;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .controls {
+            margin-top: 15px;
+            color: #555;
+            font-size: 0.9em;
+        }
+
+        .btn {
+            margin-top: 15px;
+            padding: 12px 30px;
+            font-size: 1.2em;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.2s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn:hover {
+            transform: scale(1.05);
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        #gameOver {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            z-index: 10;
+        }
+
+        #gameOver h2 {
+            color: #f5576c;
+            margin-bottom: 15px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>🍎 Bắt Trái Cây 🍊</h1>
+
+        <div class="score-board">
+            <div class="score-item">
+                Điểm: <span id="score">0</span>
+            </div>
+            <div class="score-item">
+                Mạng: <span id="lives">❤️❤️❤️</span>
+            </div>
+            <div class="score-item">
+                Cao nhất: <span id="highScore">0</span>
+            </div>
+        </div>
+
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+
+        <div class="controls">
+            🎮 Di chuyển: Mũi tên ← → hoặc di chuột
+        </div>
+
+        <button class="btn" id="startBtn" onclick="startGame()">Bắt Đầu Game</button>
+
+        <div id="gameOver">
+            <h2>Game Over!</h2>
+            <p style="font-size: 1.2em; margin: 15px 0;">Điểm của bạn: <span id="finalScore">0</span></p>
+            <button class="btn" onclick="restartGame()">Chơi Lại</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const gameOverDiv = document.getElementById('gameOver');
+
+        // Game variables
+        let score = 0;
+        let lives = 3;
+        let highScore = localStorage.getItem('highScore') || 0;
+        let gameRunning = false;
+        let animationId;
+
+        // Player (basket)
+        const basket = {
+            x: canvas.width / 2 - 40,
+            y: canvas.height - 60,
+            width: 80,
+            height: 50,
+            speed: 8,
+            dx: 0
+        };
+
+        // Fruits array
+        let fruits = [];
+        const fruitEmojis = ['🍎', '🍊', '🍋', '🍌', '🍇', '🍓', '🍒', '🥝'];
+        let fruitSpawnRate = 60; // frames between spawns
+        let frameCount = 0;
+
+        // Input handling
+        let keys = {};
+        let mouseX = basket.x;
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left - basket.width / 2;
+        });
+
+        // Draw basket
+        function drawBasket() {
+            // Basket body
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(basket.x, basket.y, basket.width, basket.height);
+
+            // Basket rim
+            ctx.fillStyle = '#A0522D';
+            ctx.fillRect(basket.x - 5, basket.y, basket.width + 10, 10);
+
+            // Basket pattern
+            ctx.strokeStyle = '#654321';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 5; i++) {
+                const x = basket.x + (i * basket.width / 4);
+                ctx.beginPath();
+                ctx.moveTo(x, basket.y);
+                ctx.lineTo(x, basket.y + basket.height);
+                ctx.stroke();
+            }
+        }
+
+        // Create fruit
+        function createFruit() {
+            const fruit = {
+                x: Math.random() * (canvas.width - 40),
+                y: -40,
+                size: 40,
+                speed: 2 + score / 50, // Speed increases with score
+                emoji: fruitEmojis[Math.floor(Math.random() * fruitEmojis.length)]
+            };
+            fruits.push(fruit);
+        }
+
+        // Draw fruits
+        function drawFruits() {
+            ctx.font = '40px Arial';
+            fruits.forEach(fruit => {
+                ctx.fillText(fruit.emoji, fruit.x, fruit.y + fruit.size);
+            });
+        }
+
+        // Update fruits
+        function updateFruits() {
+            fruits.forEach((fruit, index) => {
+                fruit.y += fruit.speed;
+
+                // Check collision with basket
+                if (fruit.y + fruit.size >= basket.y &&
+                    fruit.y <= basket.y + basket.height &&
+                    fruit.x + fruit.size >= basket.x &&
+                    fruit.x <= basket.x + basket.width) {
+                    fruits.splice(index, 1);
+                    score += 10;
+                    updateScore();
+
+                    // Increase difficulty
+                    if (score % 100 === 0 && fruitSpawnRate > 20) {
+                        fruitSpawnRate -= 5;
+                    }
+                }
+
+                // Fruit missed (fell off screen)
+                if (fruit.y > canvas.height) {
+                    fruits.splice(index, 1);
+                    lives--;
+                    updateLives();
+
+                    if (lives <= 0) {
+                        endGame();
+                    }
+                }
+            });
+        }
+
+        // Update basket position
+        function updateBasket() {
+            // Keyboard controls
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                basket.dx = -basket.speed;
+            } else if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                basket.dx = basket.speed;
+            } else {
+                // Mouse control
+                const targetX = mouseX;
+                const diff = targetX - basket.x;
+                if (Math.abs(diff) > 2) {
+                    basket.dx = diff * 0.2;
+                } else {
+                    basket.dx = 0;
+                }
+            }
+
+            basket.x += basket.dx;
+
+            // Boundary checking
+            if (basket.x < 0) basket.x = 0;
+            if (basket.x + basket.width > canvas.width) {
+                basket.x = canvas.width - basket.width;
+            }
+        }
+
+        // Update score display
+        function updateScore() {
+            document.getElementById('score').textContent = score;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('highScore', highScore);
+                document.getElementById('highScore').textContent = highScore;
+            }
+        }
+
+        // Update lives display
+        function updateLives() {
+            const heartsMap = {
+                3: '❤️❤️❤️',
+                2: '❤️❤️',
+                1: '❤️',
+                0: '💔'
+            };
+            document.getElementById('lives').textContent = heartsMap[lives] || '';
+        }
+
+        // Draw background
+        function drawBackground() {
+            // Sky gradient (already in CSS)
+            // Add clouds
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.arc(100, 50, 30, 0, Math.PI * 2);
+            ctx.arc(130, 50, 40, 0, Math.PI * 2);
+            ctx.arc(160, 50, 30, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(400, 80, 35, 0, Math.PI * 2);
+            ctx.arc(435, 80, 45, 0, Math.PI * 2);
+            ctx.arc(475, 80, 35, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ground
+            ctx.fillStyle = '#90EE90';
+            ctx.fillRect(0, canvas.height - 30, canvas.width, 30);
+        }
+
+        // Game loop
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw
+            drawBackground();
+            drawBasket();
+            drawFruits();
+
+            // Update
+            updateBasket();
+            updateFruits();
+
+            // Spawn fruits
+            frameCount++;
+            if (frameCount % fruitSpawnRate === 0) {
+                createFruit();
+            }
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            lives = 3;
+            fruits = [];
+            frameCount = 0;
+            fruitSpawnRate = 60;
+
+            updateScore();
+            updateLives();
+            document.getElementById('highScore').textContent = highScore;
+
+            startBtn.classList.add('hidden');
+            gameOverDiv.style.display = 'none';
+
+            gameLoop();
+        }
+
+        // End game
+        function endGame() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+
+            document.getElementById('finalScore').textContent = score;
+            gameOverDiv.style.display = 'block';
+        }
+
+        // Restart game
+        function restartGame() {
+            startGame();
+        }
+
+        // Initialize
+        document.getElementById('highScore').textContent = highScore;
+    </script>
+</body>
+</html>
